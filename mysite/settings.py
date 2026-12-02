@@ -2,6 +2,7 @@
 variables (SPARC Cloud: the app's Settings & secrets tab; DATABASE_URL comes from the attached database)."""
 import os
 from pathlib import Path
+from urllib.parse import quote
 
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
@@ -69,10 +70,36 @@ TEMPLATES = [{
     ]},
 }]
 
-# The database: DATABASE_URL (postgresql://...). For your computer, see README ("Run it on your computer").
-if not os.environ.get("DATABASE_URL"):
-    raise ImproperlyConfigured("DATABASE_URL is not set: attach a database to the app (Database tab).")
-DATABASES = {"default": dj_database_url.config(conn_max_age=60, conn_health_checks=True)}
+# The database: DATABASE_URL (postgresql://...). SPARC Cloud provides this when a PostgreSQL
+# database is attached. Common POSTGRES_* variables are also supported for local containers.
+database_url = os.environ.get("DATABASE_URL")
+if not database_url:
+    database_url = os.environ.get("POSTGRES_URL") or os.environ.get("POSTGRESQL_URL")
+
+if not database_url:
+    postgres_host = os.environ.get("POSTGRES_HOST")
+    postgres_db = os.environ.get("POSTGRES_DB")
+    postgres_user = os.environ.get("POSTGRES_USER")
+    postgres_password = os.environ.get("POSTGRES_PASSWORD")
+    postgres_port = os.environ.get("POSTGRES_PORT", "5432")
+
+    if postgres_host and postgres_db:
+        user = quote(postgres_user or "postgres", safe="")
+        password = quote(postgres_password or "", safe="")
+        credentials = f"{user}:{password}" if password else user
+        database_url = (
+            f"postgresql://{credentials}@{postgres_host}:{postgres_port}/{quote(postgres_db, safe='')}"
+        )
+
+if database_url:
+    DATABASES = {"default": dj_database_url.parse(database_url, conn_max_age=60, conn_health_checks=True)}
+elif DEBUG:
+    DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
+else:
+    raise ImproperlyConfigured(
+        "DATABASE_URL is not set. Attach a PostgreSQL database in the SPARC Cloud Database tab "
+        "or set DATABASE_URL/POSTGRES_* variables."
+    )
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
